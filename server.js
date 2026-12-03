@@ -1,0 +1,304 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { URL } = require('node:url');
+const { createDatabase } = require('./db');
+
+const DEFAULT_PORT = Number(process.env.PORT || 3000);
+const DEFAULT_ADMIN_KEY = process.env.ADMIN_KEY || 'sdn-hoanhon-2026';
+
+function getClientIp(req) {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+        return xff.split(',')[0].trim().slice(0, 64);
+    }
+    return String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '').slice(0, 64);
+}
+
+function parseUserAgent(ua = '') {
+    const s = String(ua);
+    let device_type = 'Desktop';
+    if (/iPad|Tablet|PlayBook|Silk/i.test(s)) {
+        device_type = 'Tablet';
+    } else if (/Mobile|iPhone|Android.*Mobile|Windows Phone/i.test(s)) {
+        device_type = 'Mobile';
+    }
+
+    let browser = 'Other';
+    if (/Edg\//i.test(s)) browser = 'Edge';
+    else if (/OPR\//i.test(s)) browser = 'Opera';
+    else if (/Chrome\//i.test(s) && !/Chromium/i.test(s)) browser = 'Chrome';
+    else if (/Firefox\//i.test(s)) browser = 'Firefox';
+    else if (/Safari\//i.test(s) && !/Chrome/i.test(s)) browser = 'Safari';
+
+    let os = 'Other';
+    if (/Windows/i.test(s)) os = 'Windows';
+    else if (/Android/i.test(s)) os = 'Android';
+    else if (/iPhone|iPad|iOS/i.test(s)) os = 'iOS';
+    else if (/Mac OS X|Macintosh/i.test(s)) os = 'macOS';
+    else if (/Linux/i.test(s)) os = 'Linux';
+
+    return { device_type, browser, os };
+}
+
+function safeEqual(a, b) {
+    const bufA = Buffer.from(String(a));
+    const bufB = Buffer.from(String(b));
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function sendJson(res, status, data) {
+    const body = JSON.stringify(data);
+    res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store'
+    });
+    res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 100 * 1024) {
+    return new Promise((resolve, reject) => {
+        let size = 0;
+        const chunks = [];
+        req.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > maxBytes) {
+                const err = new Error('Payload quá lớn');
+                err.statusCode = 413;
+                reject(err);
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', () => {
+            if (chunks.length === 0) {
+                resolve({});
+                return;
+            }
+            const raw = Buffer.concat(chunks).toString('utf8');
+            try {
+                resolve(JSON.parse(raw));
+            } catch {
+                const err = new Error('JSON không hợp lệ');
+                err.statusCode = 400;
+                reject(err);
+            }
+        });
+        req.on('error', reject);
+    });
+}
+
+function createAppServer(db, options = {}) {
+    const adminKey = options.adminKey || DEFAULT_ADMIN_KEY;
+    const rateMap = new Map();
+
+    function checkRateLimit(ip, bucket = 'default', maxPerMinute = 180) {
+        const key = `${ip}:${bucket}`;
+        const now = Date.now();
+        let entry = rateMap.get(key);
+        if (!entry || now - entry.start > 60_000) {
+            entry = { start: now, count: 0 };
+        }
+        entry.count += 1;
+        rateMap.set(key, entry);
+        return entry.count <= maxPerMinute;
+    }
+
+    function isAuthorized(req) {
+        const headerKey = req.headers['x-admin-key'];
+        if (headerKey && safeEqual(headerKey, adminKey)) return true;
+        const auth = req.headers['authorization'];
+        if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+            const token = auth.slice(7).trim();
+            return safeEqual(token, adminKey);
+        }
+        return false;
+    }
+
+    function serveHtml(res, filePath) {
+        if (!fs.existsSync(filePath)) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('Không tìm thấy trang');
+            return;
+        }
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache'
+        });
+        fs.createReadStream(filePath).pipe(res);
+    }
+
+    const server = http.createServer(async (req, res) => {
+        // CORS headers (cho phép gọi từ GitHub Pages, localhost, hoặc file://)
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, Authorization');
+
+        if (req.method === 'OPTIONS') {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+
+        const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+        const pathname = parsedUrl.pathname;
+        const ip = getClientIp(req);
+
+        try {
+            // Static pages
+            if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/CCN.html' || pathname === '/111.html')) {
+                return serveHtml(res, path.join(__dirname, 'index.html'));
+            }
+            if (req.method === 'GET' && (pathname === '/admin' || pathname === '/admin.html')) {
+                return serveHtml(res, path.join(__dirname, 'admin.html'));
+            }
+
+            // Health check
+            if (req.method === 'GET' && pathname === '/api/health') {
+                return sendJson(res, 200, {
+                    ok: true,
+                    service: 'CCN Hoa Nhon API & SQLite DB',
+                    timestamp: new Date().toISOString()
+                });
+            }
+
+            // Public tracking: Visit
+            if (req.method === 'POST' && pathname === '/api/visit') {
+                if (!checkRateLimit(ip, 'visit', 240)) {
+                    return sendJson(res, 429, { ok: false, error: 'Quá nhiều yêu cầu' });
+                }
+                const body = await readJsonBody(req);
+                const ua = req.headers['user-agent'] || body.user_agent || '';
+                const parsedUa = parseUserAgent(ua);
+                const saved = db.upsertVisit({
+                    ...body,
+                    device_type: body.device_type || parsedUa.device_type,
+                    browser: body.browser || parsedUa.browser,
+                    os: body.os || parsedUa.os,
+                    ip_address: ip,
+                    user_agent: ua
+                });
+                return sendJson(res, saved.created ? 201 : 200, { ok: true, data: saved });
+            }
+
+            // Public tracking: Event
+            if (req.method === 'POST' && pathname === '/api/event') {
+                if (!checkRateLimit(ip, 'event', 360)) {
+                    return sendJson(res, 429, { ok: false, error: 'Quá nhiều yêu cầu' });
+                }
+                const body = await readJsonBody(req);
+                const saved = db.recordEvent(body);
+                return sendJson(res, 201, { ok: true, data: saved });
+            }
+
+            // Public lead submission
+            if (req.method === 'POST' && pathname === '/api/leads') {
+                if (!checkRateLimit(ip, 'lead', 30)) {
+                    return sendJson(res, 429, { ok: false, error: 'Vui lòng thử lại sau ít phút' });
+                }
+                const body = await readJsonBody(req);
+                const lead = db.createLead({
+                    ...body,
+                    ip_address: ip
+                });
+                return sendJson(res, 201, {
+                    ok: true,
+                    message: 'Đã lưu thông tin tư vấn thành công',
+                    data: lead
+                });
+            }
+
+            // Protected Admin Routes
+            if (pathname.startsWith('/api/admin/')) {
+                if (!isAuthorized(req)) {
+                    return sendJson(res, 401, { ok: false, error: 'Sai mã truy cập quản trị (Admin Key)' });
+                }
+
+                if (req.method === 'GET' && pathname === '/api/admin/overview') {
+                    return sendJson(res, 200, { ok: true, data: db.getOverview() });
+                }
+
+                if (req.method === 'GET' && pathname === '/api/admin/leads') {
+                    const search = parsedUrl.searchParams.get('search') || '';
+                    const status = parsedUrl.searchParams.get('status') || '';
+                    const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
+                    const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
+                    return sendJson(res, 200, { ok: true, ...db.listLeads({ search, status, limit, offset }) });
+                }
+
+                if (req.method === 'GET' && pathname === '/api/admin/visits') {
+                    const search = parsedUrl.searchParams.get('search') || '';
+                    const device = parsedUrl.searchParams.get('device') || '';
+                    const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
+                    const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
+                    return sendJson(res, 200, { ok: true, ...db.listVisits({ search, device, limit, offset }) });
+                }
+
+                if (req.method === 'GET' && pathname === '/api/admin/events') {
+                    const eventType = parsedUrl.searchParams.get('type') || '';
+                    const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 80)));
+                    const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
+                    return sendJson(res, 200, { ok: true, ...db.listEvents({ eventType, limit, offset }) });
+                }
+
+                if (req.method === 'GET' && pathname === '/api/admin/export.csv') {
+                    const type = parsedUrl.searchParams.get('type') === 'visits' ? 'visits' : 'leads';
+                    const csv = db.exportCsv(type);
+                    res.writeHead(200, {
+                        'Content-Type': 'text/csv; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="ccn-hoanhon-${type}-${new Date().toISOString().slice(0, 10)}.csv"`
+                    });
+                    res.end(csv);
+                    return;
+                }
+
+                const leadMatch = pathname.match(/^\/api\/admin\/leads\/(\d+)$/);
+                if (leadMatch) {
+                    const id = Number(leadMatch[1]);
+                    if (req.method === 'PATCH') {
+                        const body = await readJsonBody(req);
+                        const updated = db.updateLead(id, body);
+                        if (!updated) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy khách hàng' });
+                        return sendJson(res, 200, { ok: true, data: updated });
+                    }
+                    if (req.method === 'DELETE') {
+                        const deleted = db.deleteLead(id);
+                        if (!deleted) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy khách hàng' });
+                        return sendJson(res, 200, { ok: true });
+                    }
+                }
+            }
+
+            sendJson(res, 404, { ok: false, error: 'Endpoint không tồn tại' });
+        } catch (err) {
+            const status = err.statusCode || (err.message && err.message.includes('hợp lệ') || err.message.includes('bắt buộc') ? 400 : 500);
+            sendJson(res, status, { ok: false, error: err.message || 'Lỗi máy chủ' });
+        }
+    });
+
+    return server;
+}
+
+if (require.main === module) {
+    const db = createDatabase();
+    const server = createAppServer(db);
+    server.listen(DEFAULT_PORT, () => {
+        console.log(`\n✅ CCN Hoà Nhơn Backend & SQLite DB đang chạy tại:`);
+        console.log(`   - Trang chủ:      http://localhost:${DEFAULT_PORT}/`);
+        console.log(`   - Trang quản trị: http://localhost:${DEFAULT_PORT}/admin`);
+        console.log(`   - API Health:     http://localhost:${DEFAULT_PORT}/api/health`);
+        console.log(`   - Admin Key:      ${DEFAULT_ADMIN_KEY}\n`);
+    });
+
+    process.on('SIGINT', () => {
+        server.close(() => {
+            db.close();
+            process.exit(0);
+        });
+    });
+}
+
+module.exports = { createAppServer };

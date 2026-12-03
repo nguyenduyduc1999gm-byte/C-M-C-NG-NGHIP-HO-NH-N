@@ -1,0 +1,20 @@
+{
+  "name": "ccn-hoa-nhon-platform",
+  "version": "1.0.0",
+  "description": "Landing page + Visitor & Lead tracking backend with SQLite database for Cum Cong Nghiep Hoa Nhon",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "keywords": [
+    "ccn-hoa-nhon",
+    "sqlite",
+    "analytics",
+    "leads"
+  ],
+  "license": "MIT"
+}
