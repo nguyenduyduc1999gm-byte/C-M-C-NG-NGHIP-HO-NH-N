@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: ccn-hoa-nhon-backend
+    runtime: node
+    plan: free
+    buildCommand: node -v
+    startCommand: node server.js
+    envVars:
+      - key: ADMIN_KEY
+        value: sdn-hoanhon-2026
