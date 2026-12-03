@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createDatabase } = require('./db');
-const { createAppServer } = require('./server');
+const { createDatabase } = require('./tgtt');
+const { createAppServer } = require('./tgt');
 
 test('CCN Hoà Nhơn Backend + SQLite Database End-to-End', async (t) => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccn-test-'));

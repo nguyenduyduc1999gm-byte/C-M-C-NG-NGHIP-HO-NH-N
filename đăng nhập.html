@@ -4613,12 +4613,17 @@
         }
 
         function resolveApiBase() {
-            if (window.CCN_API_BASE) return String(window.CCN_API_BASE).replace(/\/$/, '');
+            const isGitHubPages = window.location.hostname.endsWith('github.io');
+            if (window.CCN_API_BASE) {
+                const configured = String(window.CCN_API_BASE).replace(/\/$/, '');
+                if (!isGitHubPages || /^https:\/\//i.test(configured)) return configured;
+            }
             try {
                 const stored = localStorage.getItem('ccn_api_base');
-                if (stored) return stored;
+                if (stored && (!isGitHubPages || /^https:\/\//i.test(stored))) return stored;
             } catch {}
-            if (window.location.protocol.startsWith('http') && !window.location.hostname.endsWith('github.io')) {
+            if (isGitHubPages) return 'https://ccn-hoa-nhon-backend.onrender.com';
+            if (window.location.protocol.startsWith('http')) {
                 return window.location.origin;
             }
             return 'http://localhost:3000';
@@ -4815,10 +4820,13 @@
         const navUserName = document.getElementById('navUserName');
         const TOKEN_KEY = 'ccn_customer_token';
         const USER_KEY = 'ccn_customer_user';
-        const OFFLINE_USERS_KEY = 'ccn_offline_users';
 
         function getApiBase() {
-            return window.__ccnTracker ? window.__ccnTracker.apiBase : 'http://localhost:3000';
+            return window.__ccnTracker
+                ? window.__ccnTracker.apiBase
+                : (window.location.hostname.endsWith('github.io')
+                    ? 'https://ccn-hoa-nhon-backend.onrender.com'
+                    : window.location.origin);
         }
 
         function normalizePhoneClient(raw) {
@@ -4904,7 +4912,11 @@
                 const res = await fetch(`${getApiBase()}/api/auth/login`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ phone, password })
+                    body: JSON.stringify({
+                        phone,
+                        password,
+                        session_id: window.__ccnTracker ? window.__ccnTracker.sessionId : ''
+                    })
                 });
                 const json = await res.json();
                 if (!res.ok || !json.ok) {
@@ -4913,19 +4925,8 @@
                 }
                 if (window.__ccnTracker) window.__ccnTracker.trackEvent('customer_login', phone);
                 unlockGate(json.user, json.token);
-            } catch (networkErr) {
-                // Offline fallback chỉ chạy khi server không thể kết nối
-                try {
-                    const users = JSON.parse(localStorage.getItem(OFFLINE_USERS_KEY) || '[]');
-                    const found = users.find(u => u.phone === phone && u.password === password);
-                    if (found) {
-                        unlockGate(found, `offline_${Date.now()}`);
-                        return;
-                    }
-                    errEl.textContent = 'Không tìm thấy tài khoản offline hoặc sai mật khẩu (chưa kết nối được server).';
-                } catch {
-                    errEl.textContent = 'Không kết nối được server đăng nhập.';
-                }
+            } catch {
+                errEl.textContent = 'Không kết nối được máy chủ đăng nhập. Đăng nhập chưa được ghi nhận; vui lòng thử lại.';
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Đăng Nhập Vào Trang';
@@ -4968,7 +4969,13 @@
                 const res = await fetch(`${getApiBase()}/api/auth/register`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ full_name, phone, company, password })
+                    body: JSON.stringify({
+                        full_name,
+                        phone,
+                        company,
+                        password,
+                        session_id: window.__ccnTracker ? window.__ccnTracker.sessionId : ''
+                    })
                 });
                 const json = await res.json();
                 if (!res.ok || !json.ok) {
@@ -4977,20 +4984,8 @@
                 }
                 if (window.__ccnTracker) window.__ccnTracker.trackEvent('customer_register', phone);
                 unlockGate(json.user, json.token);
-            } catch (networkErr) {
-                try {
-                    const users = JSON.parse(localStorage.getItem(OFFLINE_USERS_KEY) || '[]');
-                    if (users.some(u => u.phone === phone)) {
-                        errEl.textContent = 'Số điện thoại này đã đăng ký offline, vui lòng đăng nhập.';
-                        return;
-                    }
-                    const offlineUser = { id: Date.now(), full_name, phone, company, password };
-                    users.push(offlineUser);
-                    localStorage.setItem(OFFLINE_USERS_KEY, JSON.stringify(users));
-                    unlockGate(offlineUser, `offline_${Date.now()}`);
-                } catch {
-                    errEl.textContent = 'Không kết nối được server đăng ký.';
-                }
+            } catch {
+                errEl.textContent = 'Không kết nối được máy chủ đăng ký. Tài khoản chưa được lưu; vui lòng thử lại.';
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Đăng Ký & Vào Trang';

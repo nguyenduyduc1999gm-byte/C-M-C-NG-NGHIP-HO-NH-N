@@ -608,8 +608,8 @@
     <form class="auth-box" onsubmit="loginAdmin(event)">
         <h2>🔐 Quản Trị Dữ Liệu</h2>
         <p>Nhập mã truy cập Admin Key để xem thống kê truy cập và danh sách khách hàng đăng ký CCN Hoà Nhơn.</p>
-        <input type="url" id="adminApiBaseInput" placeholder="Địa chỉ Server (vd: http://192.168.1.6:3000)" style="font-size:0.82rem;">
-        <input type="password" id="adminKeyInput" placeholder="Nhập Admin Key (mặc định: sdn-hoanhon-2026)" required>
+        <input type="url" id="adminApiBaseInput" placeholder="Địa chỉ backend HTTPS (vd: https://ccn-hoa-nhon-backend.onrender.com)" style="font-size:0.82rem;">
+        <input type="password" id="adminKeyInput" placeholder="Nhập mã truy cập quản trị" required>
         <div class="auth-err" id="authError"></div>
         <button type="submit" class="btn btn-coral" style="width:100%;justify-content:center;padding:12px;">
             Đăng Nhập Hệ Thống
@@ -730,6 +730,8 @@
 <div class="toast" id="toast"></div>
 
 <script>
+    const isGitHubPages = window.location.hostname.endsWith('github.io');
+    const DEFAULT_API_BASE = 'https://ccn-hoa-nhon-backend.onrender.com';
     const _urlParams = new URLSearchParams(window.location.search);
     if (_urlParams.get('api')) {
         try { localStorage.setItem('ccn_api_base', _urlParams.get('api').replace(/\/$/, '')); } catch {}
@@ -737,8 +739,9 @@
     let API_BASE = (function() {
         try {
             const saved = localStorage.getItem('ccn_api_base');
-            if (saved) return saved;
+            if (saved && (!isGitHubPages || /^https:\/\//i.test(saved))) return saved;
         } catch {}
+        if (isGitHubPages) return DEFAULT_API_BASE;
         if (window.location.protocol.startsWith('http') && !window.location.hostname.endsWith('github.io')) {
             return window.location.origin;
         }

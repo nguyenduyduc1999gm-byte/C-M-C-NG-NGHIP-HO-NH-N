@@ -2,10 +2,10 @@
   "name": "ccn-hoa-nhon-platform",
   "version": "1.0.0",
   "description": "Landing page + Visitor & Lead tracking backend with SQLite database for Cum Cong Nghiep Hoa Nhon",
-  "main": "server.js",
+  "main": "tgt.js",
   "scripts": {
-    "start": "node server.js",
-    "test": "node test.js"
+    "start": "node tgt.js",
+    "test": "node --test tgttt.js"
   },
   "engines": {
     "node": ">=22.5.0"

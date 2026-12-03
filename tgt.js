@@ -4,10 +4,10 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { URL } = require('node:url');
-const { createDatabase } = require('./db');
+const { createDatabase } = require('./tgtt');
 
 const DEFAULT_PORT = Number(process.env.PORT || 3000);
-const DEFAULT_ADMIN_KEY = process.env.ADMIN_KEY || 'sdn-hoanhon-2026';
+const ADMIN_KEY = process.env.ADMIN_KEY;
 
 function getClientIp(req) {
     const xff = req.headers['x-forwarded-for'];
@@ -93,7 +93,8 @@ function readJsonBody(req, maxBytes = 100 * 1024) {
 }
 
 function createAppServer(db, options = {}) {
-    const adminKey = options.adminKey || DEFAULT_ADMIN_KEY;
+    const adminKey = options.adminKey || ADMIN_KEY;
+    if (!adminKey) throw new Error('ADMIN_KEY environment variable is required');
     const rateMap = new Map();
     const sseClients = new Set();
 
@@ -196,7 +197,7 @@ function createAppServer(db, options = {}) {
                 return serveHtml(res, resolveFirstExistingFile(['index.html', 'đăng nhập.html', 'CCN.html', '111.html']));
             }
             if (req.method === 'GET' && (cleanPath === '/admin' || cleanPath === '/admin.html' || cleanPath === '/ad.html')) {
-                return serveHtml(res, resolveFirstExistingFile(['admin.html', 'ad.html']));
+                return serveHtml(res, resolveFirstExistingFile(['tgttttt.html', 'admin.html', 'ad.html']));
             }
 
             // Health check
@@ -446,7 +447,7 @@ if (require.main === module) {
             console.log(`   - Máy khác (LAN): http://${lanIp}:${DEFAULT_PORT}/  (Admin: /admin)`);
         }
         console.log(`   - API Health:     http://localhost:${DEFAULT_PORT}/api/health`);
-        console.log(`   - Admin Key:      ${DEFAULT_ADMIN_KEY}\n`);
+        console.log(`   - Admin Key:      configured via ADMIN_KEY\n`);
     });
 
     process.on('SIGINT', () => {
