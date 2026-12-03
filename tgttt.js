@@ -9,7 +9,7 @@ const { createAppServer } = require('./tgt');
 test('CCN Hoà Nhơn Backend + SQLite Database End-to-End', async (t) => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccn-test-'));
     const dbPath = path.join(tmpDir, 'test.db');
-    const db = createDatabase(dbPath);
+    const db = await createDatabase(dbPath);
     const adminKey = 'test-secret-key';
     const server = createAppServer(db, { adminKey });
 
@@ -17,10 +17,25 @@ test('CCN Hoà Nhơn Backend + SQLite Database End-to-End', async (t) => {
     const port = server.address().port;
     const baseUrl = `http://127.0.0.1:${port}`;
 
-    t.after(() => {
+    t.after(async () => {
         server.close();
-        db.close();
+        await db.close();
         fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    await t.test('Requires a persistent database in production', () => {
+        const previousNodeEnv = process.env.NODE_ENV;
+        const previousDatabaseUrl = process.env.DATABASE_URL;
+        process.env.NODE_ENV = 'production';
+        delete process.env.DATABASE_URL;
+        try {
+            assert.throws(() => createDatabase(':memory:'), /DATABASE_URL is required in production/);
+        } finally {
+            if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+            else process.env.NODE_ENV = previousNodeEnv;
+            if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+            else process.env.DATABASE_URL = previousDatabaseUrl;
+        }
     });
 
     await t.test('Serves landing page / and admin page /admin', async () => {

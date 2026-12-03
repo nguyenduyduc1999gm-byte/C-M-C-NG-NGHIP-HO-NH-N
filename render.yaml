@@ -2,15 +2,13 @@ services:
   - type: web
     name: ccn-hoa-nhon-backend
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     buildCommand: node -v
     startCommand: node tgt.js
-    disk:
-      name: ccn-hoanhon-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: DB_PATH
-        value: /var/data/ccn_hoanhon.db
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
       - key: ADMIN_KEY
         sync: false

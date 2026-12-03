@@ -215,8 +215,8 @@ function createAppServer(db, options = {}) {
                     return sendJson(res, 429, { ok: false, error: 'Quá nhiều lượt đăng ký, vui lòng thử lại sau' });
                 }
                 const body = await readJsonBody(req);
-                const result = db.registerUser({ ...body, ip_address: ip });
-                if (body.session_id) db.attachUserToSession(body.session_id, result.user);
+                const result = await db.registerUser({ ...body, ip_address: ip });
+                if (body.session_id) await db.attachUserToSession(body.session_id, result.user);
                 broadcastAdminUpdate('user_registered', {
                     id: result.user.id,
                     full_name: result.user.full_name,
@@ -231,8 +231,8 @@ function createAppServer(db, options = {}) {
                     return sendJson(res, 429, { ok: false, error: 'Quá nhiều lượt thử đăng nhập, vui lòng đợi 1 phút' });
                 }
                 const body = await readJsonBody(req);
-                const result = db.loginUser({ ...body, ip_address: ip });
-                if (body.session_id) db.attachUserToSession(body.session_id, result.user);
+                const result = await db.loginUser({ ...body, ip_address: ip });
+                if (body.session_id) await db.attachUserToSession(body.session_id, result.user);
                 broadcastAdminUpdate('user_logged_in', {
                     id: result.user.id,
                     full_name: result.user.full_name,
@@ -246,7 +246,7 @@ function createAppServer(db, options = {}) {
             if (req.method === 'GET' && pathname === '/api/auth/me') {
                 const auth = req.headers['authorization'];
                 const token = req.headers['x-auth-token'] || (typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
-                const user = db.getUserByToken(token);
+                const user = await db.getUserByToken(token);
                 if (!user) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập hoặc phiên hết hạn' });
                 return sendJson(res, 200, { ok: true, user });
             }
@@ -254,7 +254,7 @@ function createAppServer(db, options = {}) {
             if (req.method === 'POST' && pathname === '/api/auth/logout') {
                 const auth = req.headers['authorization'];
                 const token = req.headers['x-auth-token'] || (typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
-                db.logoutSession(token);
+                await db.logoutSession(token);
                 return sendJson(res, 200, { ok: true });
             }
 
@@ -266,7 +266,7 @@ function createAppServer(db, options = {}) {
                 const body = await readJsonBody(req);
                 const ua = req.headers['user-agent'] || body.user_agent || '';
                 const parsedUa = parseUserAgent(ua);
-                const saved = db.upsertVisit({
+                const saved = await db.upsertVisit({
                     ...body,
                     device_type: body.device_type || parsedUa.device_type,
                     browser: body.browser || parsedUa.browser,
@@ -288,7 +288,7 @@ function createAppServer(db, options = {}) {
                     return sendJson(res, 429, { ok: false, error: 'Quá nhiều yêu cầu' });
                 }
                 const body = await readJsonBody(req);
-                const saved = db.recordEvent(body);
+                const saved = await db.recordEvent(body);
                 broadcastAdminUpdate('event_recorded', {
                     event_type: body.event_type,
                     event_label: body.event_label || ''
@@ -302,7 +302,7 @@ function createAppServer(db, options = {}) {
                     return sendJson(res, 429, { ok: false, error: 'Vui lòng thử lại sau ít phút' });
                 }
                 const body = await readJsonBody(req);
-                const lead = db.createLead({
+                const lead = await db.createLead({
                     ...body,
                     ip_address: ip
                 });
@@ -340,11 +340,11 @@ function createAppServer(db, options = {}) {
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/phone-feed') {
-                    return sendJson(res, 200, { ok: true, rows: db.listRecentPhoneActivity(15) });
+                    return sendJson(res, 200, { ok: true, rows: await db.listRecentPhoneActivity(15) });
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/overview') {
-                    return sendJson(res, 200, { ok: true, data: db.getOverview() });
+                    return sendJson(res, 200, { ok: true, data: await db.getOverview() });
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/leads') {
@@ -352,7 +352,7 @@ function createAppServer(db, options = {}) {
                     const status = parsedUrl.searchParams.get('status') || '';
                     const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
                     const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
-                    return sendJson(res, 200, { ok: true, ...db.listLeads({ search, status, limit, offset }) });
+                    return sendJson(res, 200, { ok: true, ...await db.listLeads({ search, status, limit, offset }) });
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/visits') {
@@ -360,26 +360,26 @@ function createAppServer(db, options = {}) {
                     const device = parsedUrl.searchParams.get('device') || '';
                     const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
                     const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
-                    return sendJson(res, 200, { ok: true, ...db.listVisits({ search, device, limit, offset }) });
+                    return sendJson(res, 200, { ok: true, ...await db.listVisits({ search, device, limit, offset }) });
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/events') {
                     const eventType = parsedUrl.searchParams.get('type') || '';
                     const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 80)));
                     const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
-                    return sendJson(res, 200, { ok: true, ...db.listEvents({ eventType, limit, offset }) });
+                    return sendJson(res, 200, { ok: true, ...await db.listEvents({ eventType, limit, offset }) });
                 }
 
                 if (req.method === 'GET' && pathname === '/api/admin/users') {
                     const search = parsedUrl.searchParams.get('search') || '';
                     const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
                     const offset = Math.max(0, Number(parsedUrl.searchParams.get('offset') || 0));
-                    return sendJson(res, 200, { ok: true, ...db.listUsers({ search, limit, offset }) });
+                    return sendJson(res, 200, { ok: true, ...await db.listUsers({ search, limit, offset }) });
                 }
 
                 const userMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
                 if (userMatch && req.method === 'DELETE') {
-                    const deleted = db.deleteUser(Number(userMatch[1]));
+                    const deleted = await db.deleteUser(Number(userMatch[1]));
                     if (!deleted) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy tài khoản' });
                     return sendJson(res, 200, { ok: true });
                 }
@@ -387,7 +387,7 @@ function createAppServer(db, options = {}) {
                 if (req.method === 'GET' && pathname === '/api/admin/export.csv') {
                     const rawType = parsedUrl.searchParams.get('type');
                     const type = rawType === 'visits' ? 'visits' : (rawType === 'users' ? 'users' : 'leads');
-                    const csv = db.exportCsv(type);
+                    const csv = await db.exportCsv(type);
                     res.writeHead(200, {
                         'Content-Type': 'text/csv; charset=utf-8',
                         'Content-Disposition': `attachment; filename="ccn-hoanhon-${type}-${new Date().toISOString().slice(0, 10)}.csv"`
@@ -401,12 +401,12 @@ function createAppServer(db, options = {}) {
                     const id = Number(leadMatch[1]);
                     if (req.method === 'PATCH') {
                         const body = await readJsonBody(req);
-                        const updated = db.updateLead(id, body);
+                        const updated = await db.updateLead(id, body);
                         if (!updated) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy khách hàng' });
                         return sendJson(res, 200, { ok: true, data: updated });
                     }
                     if (req.method === 'DELETE') {
-                        const deleted = db.deleteLead(id);
+                        const deleted = await db.deleteLead(id);
                         if (!deleted) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy khách hàng' });
                         return sendJson(res, 200, { ok: true });
                     }
@@ -432,29 +432,34 @@ function createAppServer(db, options = {}) {
 }
 
 if (require.main === module) {
-    const db = createDatabase();
-    const server = createAppServer(db);
-    const HOST = process.env.HOST || '0.0.0.0';
-    server.listen(DEFAULT_PORT, HOST, () => {
-        const lanIps = Object.values(os.networkInterfaces())
-            .flat()
-            .filter(i => i && i.family === 'IPv4' && !i.internal)
-            .map(i => i.address);
+    (async () => {
+        const db = await createDatabase();
+        const server = createAppServer(db);
+        const HOST = process.env.HOST || '0.0.0.0';
+        server.listen(DEFAULT_PORT, HOST, () => {
+            const lanIps = Object.values(os.networkInterfaces())
+                .flat()
+                .filter(i => i && i.family === 'IPv4' && !i.internal)
+                .map(i => i.address);
 
-        console.log(`\n✅ CCN Hoà Nhơn Backend & SQLite DB đang chạy tại:`);
-        console.log(`   - Trên máy này:   http://localhost:${DEFAULT_PORT}/  (Admin: /admin)`);
-        for (const lanIp of lanIps) {
-            console.log(`   - Máy khác (LAN): http://${lanIp}:${DEFAULT_PORT}/  (Admin: /admin)`);
-        }
-        console.log(`   - API Health:     http://localhost:${DEFAULT_PORT}/api/health`);
-        console.log(`   - Admin Key:      configured via ADMIN_KEY\n`);
-    });
-
-    process.on('SIGINT', () => {
-        server.close(() => {
-            db.close();
-            process.exit(0);
+            console.log(`\n✅ CCN Hoà Nhơn Backend & ${process.env.DATABASE_URL ? 'PostgreSQL' : 'SQLite'} đang chạy tại:`);
+            console.log(`   - Trên máy này:   http://localhost:${DEFAULT_PORT}/  (Admin: /admin)`);
+            for (const lanIp of lanIps) {
+                console.log(`   - Máy khác (LAN): http://${lanIp}:${DEFAULT_PORT}/  (Admin: /admin)`);
+            }
+            console.log(`   - API Health:     http://localhost:${DEFAULT_PORT}/api/health`);
+            console.log(`   - Admin Key:      configured via ADMIN_KEY\n`);
         });
+
+        process.on('SIGINT', () => {
+            server.close(async () => {
+                await db.close();
+                process.exit(0);
+            });
+        });
+    })().catch(err => {
+        console.error('Không thể khởi động backend:', err);
+        process.exitCode = 1;
     });
 }
 

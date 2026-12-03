@@ -4,6 +4,14 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 function createDatabase(dbFilePath = process.env.DB_PATH || path.join(__dirname, 'data', 'ccn_hoanhon.db')) {
+    if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+        throw new Error('DATABASE_URL is required in production');
+    }
+
+    if (process.env.DATABASE_URL) {
+        return require('./postgres-db').createDatabase(process.env.DATABASE_URL);
+    }
+
     if (dbFilePath !== ':memory:') {
         fs.mkdirSync(path.dirname(dbFilePath), { recursive: true });
     }
