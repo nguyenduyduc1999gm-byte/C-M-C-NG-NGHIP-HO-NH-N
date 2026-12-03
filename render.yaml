@@ -2,6 +2,7 @@ services:
   - type: web
     name: ccn-hoa-nhon-backend
     runtime: node
+    region: frankfurt
     plan: free
     buildCommand: node -v
     startCommand: node tgt.js
@@ -11,4 +12,4 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: ADMIN_KEY
-        sync: false
+        generateValue: true
